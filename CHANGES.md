@@ -1,5 +1,19 @@
 # Änderungsübersicht — mcp-data-bs
 
+## Branch `main` (30.12.2026)
+
+Anlass: Das Modell liess `limit` weg, und das Explore-API liefert dann eigenmächtig nur die ersten 10 Zeilen eines Datensatzes. Auf die Rückfrage «Gibt es mehr Resultate?» antwortete es «Nein», obwohl `total_count` und `next_offset` im Ergebnis standen.
+
+| Änderung | Warum |
+|---|---|
+| `get_records`: Default-`limit` 10 → 100 (API-Maximum pro Seite; mit `group_by` bis 20000) | Ohne explizites `limit` kam nur die erste 10er-Seite; Datensätze unter 100 Zeilen kommen jetzt in einem Aufruf komplett |
+| `get_records` und `get_datasets`: `hint`, sobald `next_offset` gesetzt ist («mehr vorhanden … weiterblättern, bis null») | `total_count`/`next_offset` wurden ignoriert; ein Hinweis im Ergebnis selbst verhindert das «Nein, keine weiteren» |
+| Tool-Beschreibung `get_records` und Server-`instructions`: `limit` immer angeben, weiterblättern, bis `next_offset` null ist | Die Anweisung liegt dem Modell bei jedem Aufruf vor, auch wenn es die Parameter selbst wählt |
+
+Nicht abwärtskompatibel ist nichts: Seiten werden grösser (100 statt 10 Zeilen, weiter durch das 12'000-Zeichen-Budget begrenzt), die Struktur bleibt gleich. Tests: 5 neue.
+
+---
+
 ## Branch `feat/citable-facets-and-labels` (21.10.2026)
 
 Anlass: Citation-Badges in Bebbi Bot (Open WebUI). Der Client macht jedes Ergebnis-Item mit `url` zur Quelle `[n]` und braucht dafür einen kurzen Namen. Facetten-Werte hatten keine URL, also bekamen Antworten wie «Das Statistische Amt publiziert 94 Datensätze» keine Quelle, und das Modell setzte trotzdem Quellennummern ohne Badge. Der Client baute die Facetten-URLs und die Labels bisher selbst.

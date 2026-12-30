@@ -99,7 +99,8 @@ INSTRUCTIONS = (
     f"Open data catalog of {DOMAIN}: datasets with records, metadata and download links. "
     "Find datasets on a topic with get_datasets (semantic for topics, lexical for exact names). "
     "Call get_dataset before get_records to learn the exact field names and types. "
-    "Read values with get_records using select, where, group_by, order_by and limit; year fields are often text, "
+    "Read values with get_records using select, where, group_by, order_by and limit (always pass limit, max 100; "
+    "keep paging with next_offset until it is null); year fields are often text, "
     'so use group_by/order_by or in ("2020","2021") instead of >=. '
     "Count datasets per theme, publisher or keyword with get_facets. "
     "Build a download link for a whole or filtered dataset with export_dataset_url."
@@ -293,11 +294,17 @@ async def get_datasets(
     data = await fetch("/catalog/datasets", params)
     results = [_simplify_dataset(d) for d in data.get("results", [])]
     total = data.get("total_count")
-    return {
+    result = {
         "total_count": total,
         "next_offset": _next_offset(int(params["offset"]), len(results), total),
         "results": results,
     }
+    if result["next_offset"] is not None:
+        result["hint"] = (
+            f"Hits {params['offset']}-{int(params['offset']) + len(results) - 1} shown; more exist. "
+            "Page with next_offset and limit (max 100)."
+        )
+    return result
 
 
 @mcp.tool(
@@ -377,7 +384,9 @@ def _cap_rows(rows: list, budget: int) -> tuple[list, bool]:
         "total_count, next_offset and results. Call get_dataset first for exact field names. "
         'Year fields are often text: use group_by/order_by or `in ("2020","2021")`, not >=. '
         "For totals use select with sum()/count() plus group_by instead of fetching many rows; "
-        "output is capped at about 12000 characters (truncated=true)."
+        "output is capped at about 12000 characters (truncated=true). "
+        "One page per call: pass limit (default 100 = API max; up to 20000 with group_by) and keep paging "
+        "while next_offset is set."
     ),
 )
 async def get_records(
@@ -386,7 +395,7 @@ async def get_records(
     where: str | None = None,
     group_by: str | None = None,
     order_by: str | None = None,
-    limit: int = 10,
+    limit: int = 100,
     offset: int = 0,
     refine: str | None = None,
     exclude: str | None = None,
@@ -402,7 +411,8 @@ async def get_records(
             `search("Hitze")`. Combine with AND/OR/NOT. Strings in double quotes.
         group_by: Grouping for aggregations, e.g. "jahr". Needs aggregates in select.
         order_by: e.g. "jahr desc".
-        limit: Rows per page (default 10, max 100; up to 20000 with group_by).
+        limit: Rows per page (default 100, max 100; up to 20000 with group_by). The portal's own
+            default is 10, so always pass limit.
         offset: Start row; use next_offset from the previous result to page.
         refine: Exact facet filter, e.g. "wohnviertel:Altstadt".
         exclude: Facet filter to exclude.
@@ -451,13 +461,23 @@ async def get_records(
     if head["next_offset"] is None and len(kept) == len(rows) == params["limit"] and total is None:
         head["next_offset"] = int(params["offset"]) + len(kept)
     head["results"] = kept
+    hints: list[str] = []
     if truncated:
         head["truncated"] = True
-        head["hint"] = (
-            f"Output cut to {len(kept)} of {len(rows)} rows (about {MAX_RESULT_CHARS} characters). "
-            "Use select to return fewer fields, group_by with aggregates, a smaller limit, "
-            "or next_offset to page."
+        hints.append(
+            f"Output cut to {len(kept)} of {len(rows)} rows (about {MAX_RESULT_CHARS} characters): "
+            "use select to return fewer fields, group_by with aggregates, or a smaller limit."
         )
+    if head["next_offset"] is not None:
+        span = f"{params['offset']}-{int(params['offset']) + len(kept) - 1}"
+        scope = f" of {total}" if isinstance(total, int) else ""
+        hints.append(
+            f"Rows {span}{scope} shown; more exist. Pass limit explicitly (default 100, max 100 per page, "
+            "up to 20000 with group_by) and keep paging with next_offset until it is null — one page is "
+            "not the whole result."
+        )
+    if hints:
+        head["hint"] = " ".join(hints)
     return head
 
 

@@ -206,7 +206,7 @@ get_datasets(search="luft", search_mode="lexical")
 get_datasets(search="bevölkerung", refine="publisher:Statistisches Amt")
 ```
 
-`get_datasets` also returns `next_offset` for paging (null when there is no next page).
+`get_datasets` also returns `next_offset` for paging (null when there is no next page); while it is set, a `hint` points out that more hits exist (default 10 per page, max 100).
 
 ### `get_dataset`
 Get detailed metadata for a specific dataset (fields with name, type, label, short description, unit, sortable/facet flags; publisher; `url`, `title`, `modified`).
@@ -216,7 +216,7 @@ get_dataset(dataset_id="100113")
 ```
 
 ### `get_records`
-Query records from a dataset with ODSQL filtering. The result is citable on its own: `dataset_id`, `url`, `title`, `modified` (the dataset's Stand; title and modified come from a cached catalog lookup and are omitted if it fails), plus `total_count`, `next_offset` (null on the last page) and `results`. Output is capped at about 12,000 characters; if rows were cut, `truncated: true` and a `hint` say so (use `select`, `group_by`, a smaller `limit` or `next_offset`).
+Query records from a dataset with ODSQL filtering. The result is citable on its own: `dataset_id`, `url`, `title`, `modified` (the dataset's Stand; title and modified come from a cached catalog lookup and are omitted if it fails), plus `total_count`, `next_offset` (null on the last page) and `results`. Rows come as one page: the server asks for `limit=100` by default (the portal's own default is 10; max 100 per page, up to 20,000 with `group_by`) — pass `limit` explicitly. While `next_offset` is set, a `hint` says that more rows exist and to keep paging until it is `null`: one page is never the whole dataset. Output is capped at about 12,000 characters; if rows were cut, `truncated: true` and a `hint` say so (use `select`, `group_by`, a smaller `limit` or `next_offset`).
 
 ```
 get_records(dataset_id="100113", where="pm25 > 10", limit=100, order_by="time DESC")
