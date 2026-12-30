@@ -365,6 +365,52 @@ async def test_records_last_page_has_no_next_offset(mock_fetch):
 
 
 @pytest.mark.anyio
+async def test_records_default_limit_is_api_max(mock_fetch):
+    import main
+
+    calls = mock_fetch({"total_count": 3, "results": [{"a": 1}]})
+
+    await main.get_records("x")
+
+    assert calls[0]["params"]["limit"] == 100
+
+
+@pytest.mark.anyio
+async def test_records_partial_page_warns_about_more_rows(mock_fetch):
+    import main
+
+    mock_fetch({"total_count": 250, "results": [{"a": i} for i in range(100)]})
+
+    result = await main.get_records("x")
+
+    assert result["next_offset"] == 100
+    assert "more exist" in result["hint"] and "next_offset" in result["hint"]
+
+
+@pytest.mark.anyio
+async def test_records_complete_page_has_no_hint(mock_fetch):
+    import main
+
+    mock_fetch({"total_count": 3, "results": [{"a": 1}, {"a": 2}, {"a": 3}]})
+
+    assert "hint" not in await main.get_records("x")
+
+
+@pytest.mark.anyio
+async def test_records_char_capped_page_also_warns_about_more_rows(mock_fetch):
+    import main
+
+    rows = [{"text": "x" * 1000} for _ in range(50)]
+    mock_fetch({"total_count": 250, "results": rows})
+
+    result = await main.get_records("x", limit=50)
+
+    assert result["truncated"] is True
+    assert result["hint"].count("more exist") == 1
+    assert "select" in result["hint"] and "group_by" in result["hint"]
+
+
+@pytest.mark.anyio
 async def test_records_are_capped(mock_fetch):
     import json
 
@@ -403,6 +449,23 @@ async def test_get_datasets_next_offset(mock_fetch):
     assert (await main.get_datasets(limit=10, offset=20))["next_offset"] is None
     mock_fetch({"total_count": 3, "results": [{"dataset_id": "1", "metas": {}}]})
     assert (await main.get_datasets(limit=10, offset=2))["next_offset"] is None
+
+
+@pytest.mark.anyio
+async def test_datasets_partial_page_warns_about_more_hits(mock_fetch):
+    import main
+
+    mock_fetch(
+        {"total_count": 25, "results": [{"dataset_id": str(i), "metas": {}} for i in range(10)]}
+    )
+
+    result = await main.get_datasets(limit=10)
+
+    assert result["next_offset"] == 10
+    assert "more exist" in result["hint"]
+
+    mock_fetch({"total_count": 3, "results": [{"dataset_id": str(i), "metas": {}} for i in range(3)]})
+    assert "hint" not in await main.get_datasets()
 
 
 @pytest.mark.anyio
